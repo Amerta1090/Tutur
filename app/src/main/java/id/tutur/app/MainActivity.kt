@@ -11,7 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import id.tutur.app.ui.HomeSmokeScreen
+import id.tutur.app.ui.library.LibraryScreen
 import id.tutur.app.ui.theme.TuturTheme
 import id.tutur.app.ui.theme.TuturThemeMode
 
@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
             }
 
             TuturTheme(mode = themeMode) {
-                HomeSmokeScreen(
+                LibraryScreen(
                     currentTheme = themeMode,
                     onThemeSelected = { themeMode = it },
                 )
