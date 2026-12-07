@@ -12,11 +12,12 @@ import id.tutur.app.data.ReaderPrefs
 import id.tutur.app.data.db.AppDatabase
 import id.tutur.app.data.db.BookEntity
 import id.tutur.app.data.db.ChapterEntity
-import id.tutur.app.tts.AudioPlaybackPipeline
+import id.tutur.app.service.SleepTimerPreset
+import id.tutur.app.service.SleepTimerState
+import id.tutur.app.service.TtsPlaybackService
 import id.tutur.app.tts.PlaybackStatus
 import id.tutur.app.tts.SentenceSegment
 import id.tutur.app.tts.TextProcessor
-import id.tutur.app.tts.createTtsEngine
 import id.tutur.app.ui.theme.TuturThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,6 +48,7 @@ data class ReaderUiState(
     val engineName: String = "",
     val errorMessage: String? = null,
     val prefs: ReaderPrefs = ReaderPrefs(),
+    val sleepTimer: SleepTimerState = SleepTimerState(),
 ) {
     val currentChapter: ChapterEntity? get() = chapters.getOrNull(currentChapterIndex)
     val activeParagraphIndex: Int
@@ -60,12 +62,9 @@ class ReaderViewModel(
     private val bookId: Long,
 ) : AndroidViewModel(application) {
 
-    private val bookDao = AppDatabase.getInstance(application).bookDao()
-    private val prefsRepo = ReaderPreferencesRepository(application)
-    private val pipeline = AudioPlaybackPipeline(
-        engine = createTtsEngine(application),
-        externalScope = viewModelScope,
-    )
+    private val appContext = application.applicationContext
+    private val bookDao = AppDatabase.getInstance(appContext).bookDao()
+    private val prefsRepo = ReaderPreferencesRepository(appContext)
 
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
@@ -78,33 +77,48 @@ class ReaderViewModel(
         viewModelScope.launch {
             prefsRepo.prefs.collect { prefs ->
                 _uiState.update { it.copy(prefs = prefs) }
-                pipeline.setSpeed(prefs.speechSpeed)
+                if (TtsPlaybackService.session.value.bookId == bookId) {
+                    TtsPlaybackService.setSpeed(prefs.speechSpeed)
+                }
             }
         }
 
         viewModelScope.launch {
-            pipeline.progress.collect { progress ->
-                val prev = _uiState.value
-                _uiState.update {
-                    it.copy(
-                        playbackStatus = progress.status,
-                        activeSentenceIndex = if (it.segments.isEmpty()) 0 else progress.sentenceIndex.coerceIn(0, it.segments.lastIndex),
-                        activeWordIndex = progress.wordIndex,
-                        engineName = progress.engineName,
-                        errorMessage = progress.errorMessage,
-                    )
-                }
-
-                if (progress.status == PlaybackStatus.PLAYING || progress.status == PlaybackStatus.COMPLETED) {
-                    persistProgressIfChanged(prev.currentChapterIndex, progress.sentenceIndex)
-                }
-
-                // Auto-advance to the next chapter when the current chapter finishes playing
-                if (progress.status == PlaybackStatus.COMPLETED &&
-                    prev.playbackStatus != PlaybackStatus.COMPLETED &&
-                    prev.currentChapterIndex + 1 < prev.chapters.size
-                ) {
-                    loadChapterAt(prev.currentChapterIndex + 1, startSentence = 0, autoPlay = true)
+            TtsPlaybackService.session.collect { session ->
+                val state = _uiState.value
+                if (session.bookId == bookId) {
+                    if (state.chapters.isNotEmpty() &&
+                        session.chapterIndex != state.currentChapterIndex &&
+                        session.chapterIndex in state.chapters.indices
+                    ) {
+                        loadChapterAt(
+                            chapterIndex = session.chapterIndex,
+                            startSentence = session.sentenceIndex,
+                            autoPlay = false,
+                        )
+                    }
+                    _uiState.update {
+                        val clampedSentence = if (it.segments.isEmpty()) {
+                            session.sentenceIndex
+                        } else {
+                            session.sentenceIndex.coerceIn(0, it.segments.lastIndex)
+                        }
+                        it.copy(
+                            playbackStatus = session.status,
+                            activeSentenceIndex = if (session.chapterIndex == it.currentChapterIndex) clampedSentence else it.activeSentenceIndex,
+                            activeWordIndex = if (session.chapterIndex == it.currentChapterIndex) session.wordIndex else 0,
+                            engineName = session.engineName,
+                            errorMessage = session.errorMessage,
+                            sleepTimer = session.sleepTimer,
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            playbackStatus = PlaybackStatus.IDLE,
+                            sleepTimer = if (session.bookId == null) session.sleepTimer else SleepTimerState(),
+                        )
+                    }
                 }
             }
         }
@@ -127,15 +141,23 @@ class ReaderViewModel(
                 return@launch
             }
 
-            val initialChapter = book.lastChapterIndex.coerceIn(0, chapters.lastIndex)
+            val activeSession = TtsPlaybackService.session.value
+            val isThisBookInService = activeSession.bookId == bookId
+            val initialChapter = (if (isThisBookInService) activeSession.chapterIndex else book.lastChapterIndex)
+                .coerceIn(0, chapters.lastIndex)
+            val initialSentence = if (isThisBookInService) activeSession.sentenceIndex else book.lastSentenceIndex
+
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     book = book,
                     chapters = chapters,
+                    playbackStatus = if (isThisBookInService) activeSession.status else PlaybackStatus.IDLE,
+                    engineName = if (isThisBookInService) activeSession.engineName else "",
+                    sleepTimer = if (isThisBookInService || activeSession.bookId == null) activeSession.sleepTimer else SleepTimerState(),
                 )
             }
-            loadChapterAt(initialChapter, startSentence = book.lastSentenceIndex, autoPlay = false)
+            loadChapterAt(initialChapter, startSentence = initialSentence, autoPlay = false)
         }
     }
 
@@ -151,7 +173,6 @@ class ReaderViewModel(
                 val segs = TextProcessor.chunkChapter(chapter.contentText)
                 segs to groupSegmentsIntoParagraphs(chapter.contentText, segs)
             }
-            pipeline.loadSegments(segments)
             val safeSentence = if (segments.isEmpty()) 0 else startSentence.coerceIn(0, segments.lastIndex)
 
             _uiState.update {
@@ -167,7 +188,13 @@ class ReaderViewModel(
 
             persistProgressIfChanged(safeChapter, safeSentence)
             if (autoPlay && segments.isNotEmpty()) {
-                pipeline.playFrom(safeSentence)
+                TtsPlaybackService.play(
+                    context = appContext,
+                    bookId = bookId,
+                    chapterIndex = safeChapter,
+                    sentenceIndex = safeSentence,
+                    speed = _uiState.value.prefs.speechSpeed,
+                )
             }
         }
     }
@@ -175,13 +202,26 @@ class ReaderViewModel(
     fun togglePlayPause() {
         val state = _uiState.value
         if (state.segments.isEmpty()) return
-        when (state.playbackStatus) {
-            PlaybackStatus.PLAYING, PlaybackStatus.BUFFERING -> pipeline.pause()
-            PlaybackStatus.PAUSED -> pipeline.resume()
-            PlaybackStatus.IDLE, PlaybackStatus.COMPLETED, PlaybackStatus.ERROR -> {
-                val startIdx = if (state.playbackStatus == PlaybackStatus.COMPLETED) 0 else state.activeSentenceIndex
-                pipeline.playFrom(startIdx)
+        val session = TtsPlaybackService.session.value
+        val sameBookAndChapter = session.bookId == bookId && session.chapterIndex == state.currentChapterIndex
+
+        if (sameBookAndChapter) {
+            when (session.status) {
+                PlaybackStatus.PLAYING, PlaybackStatus.BUFFERING -> TtsPlaybackService.pause(appContext)
+                PlaybackStatus.PAUSED -> TtsPlaybackService.resume(appContext)
+                PlaybackStatus.IDLE, PlaybackStatus.COMPLETED, PlaybackStatus.ERROR -> {
+                    val startIdx = if (session.status == PlaybackStatus.COMPLETED) 0 else state.activeSentenceIndex
+                    TtsPlaybackService.play(appContext, bookId, state.currentChapterIndex, startIdx, state.prefs.speechSpeed)
+                }
             }
+        } else {
+            TtsPlaybackService.play(
+                context = appContext,
+                bookId = bookId,
+                chapterIndex = state.currentChapterIndex,
+                sentenceIndex = state.activeSentenceIndex,
+                speed = state.prefs.speechSpeed,
+            )
         }
     }
 
@@ -191,48 +231,68 @@ class ReaderViewModel(
         val clamped = sentenceIndex.coerceIn(0, state.segments.lastIndex)
         _uiState.update { it.copy(activeSentenceIndex = clamped, activeWordIndex = 0) }
         persistProgressIfChanged(state.currentChapterIndex, clamped)
-        if (autoPlay || state.playbackStatus == PlaybackStatus.PLAYING || state.playbackStatus == PlaybackStatus.BUFFERING) {
-            pipeline.playFrom(clamped)
-        } else if (state.playbackStatus == PlaybackStatus.PAUSED) {
-            pipeline.stop()
+
+        val isPlayingThisBook = state.playbackStatus == PlaybackStatus.PLAYING ||
+            state.playbackStatus == PlaybackStatus.BUFFERING
+        if (autoPlay || isPlayingThisBook) {
+            TtsPlaybackService.play(
+                context = appContext,
+                bookId = bookId,
+                chapterIndex = state.currentChapterIndex,
+                sentenceIndex = clamped,
+                speed = state.prefs.speechSpeed,
+            )
+        } else if (TtsPlaybackService.session.value.bookId == bookId &&
+            state.playbackStatus == PlaybackStatus.PAUSED
+        ) {
+            TtsPlaybackService.stop(appContext)
         }
     }
 
     fun previousSentence() {
         val state = _uiState.value
+        val keepPlaying = state.playbackStatus == PlaybackStatus.PLAYING ||
+            state.playbackStatus == PlaybackStatus.BUFFERING
         if (state.activeSentenceIndex > 0) {
-            jumpToSentence(state.activeSentenceIndex - 1, autoPlay = state.playbackStatus == PlaybackStatus.PLAYING)
+            jumpToSentence(state.activeSentenceIndex - 1, autoPlay = keepPlaying)
         } else if (state.currentChapterIndex > 0) {
             loadChapterAt(
                 chapterIndex = state.currentChapterIndex - 1,
                 startSentence = 0,
-                autoPlay = state.playbackStatus == PlaybackStatus.PLAYING,
+                autoPlay = keepPlaying,
             )
         }
     }
 
     fun nextSentence() {
         val state = _uiState.value
+        val keepPlaying = state.playbackStatus == PlaybackStatus.PLAYING ||
+            state.playbackStatus == PlaybackStatus.BUFFERING
         if (state.activeSentenceIndex + 1 < state.segments.size) {
-            jumpToSentence(state.activeSentenceIndex + 1, autoPlay = state.playbackStatus == PlaybackStatus.PLAYING)
+            jumpToSentence(state.activeSentenceIndex + 1, autoPlay = keepPlaying)
         } else if (state.currentChapterIndex + 1 < state.chapters.size) {
             loadChapterAt(
                 chapterIndex = state.currentChapterIndex + 1,
                 startSentence = 0,
-                autoPlay = state.playbackStatus == PlaybackStatus.PLAYING,
+                autoPlay = keepPlaying,
             )
         }
     }
 
     fun selectChapter(chapterIndex: Int) {
-        val wasPlaying = _uiState.value.playbackStatus == PlaybackStatus.PLAYING
+        val wasPlaying = _uiState.value.playbackStatus == PlaybackStatus.PLAYING ||
+            _uiState.value.playbackStatus == PlaybackStatus.BUFFERING
         loadChapterAt(chapterIndex, startSentence = 0, autoPlay = wasPlaying)
     }
 
     fun setSpeed(speed: Float) {
         val clamped = ReaderPrefs.clampSpeed(speed)
-        pipeline.setSpeed(clamped)
+        TtsPlaybackService.setSpeed(clamped)
         viewModelScope.launch { prefsRepo.setSpeechSpeed(clamped) }
+    }
+
+    fun setSleepTimer(preset: SleepTimerPreset) {
+        TtsPlaybackService.setSleepTimer(preset)
     }
 
     fun setThemeMode(mode: TuturThemeMode) {
@@ -273,11 +333,6 @@ class ReaderViewModel(
                 timestamp = System.currentTimeMillis(),
             )
         }
-    }
-
-    override fun onCleared() {
-        pipeline.release()
-        super.onCleared()
     }
 
     companion object {

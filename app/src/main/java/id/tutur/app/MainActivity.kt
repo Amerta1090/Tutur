@@ -1,5 +1,6 @@
 package id.tutur.app
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,18 +19,25 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import id.tutur.app.data.ReaderPreferencesRepository
 import id.tutur.app.data.ReaderPrefs
+import id.tutur.app.service.TtsPlaybackService
 import id.tutur.app.ui.library.LibraryScreen
 import id.tutur.app.ui.reader.ReaderScreen
 import id.tutur.app.ui.theme.TuturTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private val pendingOpenBookId = MutableStateFlow<Long?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        extractNotificationBookId(intent)
         enableEdgeToEdge()
         setContent {
             val prefsRepo = remember { ReaderPreferencesRepository(applicationContext) }
             val prefs by prefsRepo.prefs.collectAsState(initial = ReaderPrefs())
+            val openBookId by pendingOpenBookId.collectAsState()
             val scope = rememberCoroutineScope()
             val navController = rememberNavController()
 
@@ -40,6 +48,14 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                 }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+
+            LaunchedEffect(openBookId) {
+                val targetId = openBookId ?: return@LaunchedEffect
+                pendingOpenBookId.value = null
+                navController.navigate("reader/$targetId") {
+                    launchSingleTop = true
+                }
             }
 
             TuturTheme(mode = prefs.themeMode) {
@@ -70,6 +86,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractNotificationBookId(intent)
+    }
+
+    private fun extractNotificationBookId(intent: Intent?) {
+        val bookId = intent?.getLongExtra(TtsPlaybackService.EXTRA_BOOK_ID, -1L) ?: -1L
+        if (bookId > 0L) {
+            pendingOpenBookId.value = bookId
         }
     }
 }

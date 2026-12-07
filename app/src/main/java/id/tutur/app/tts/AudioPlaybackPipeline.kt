@@ -51,6 +51,7 @@ interface AudioSink {
     fun flush()
     fun write(pcm16: ShortArray, offset: Int, size: Int): Int
     fun playbackHeadPosition(): Long
+    fun setVolume(gain: Float) = Unit
     fun release()
 }
 
@@ -60,6 +61,7 @@ class AndroidAudioTrackSink : AudioSink {
     @Volatile
     private var audioTrack: AudioTrack? = null
     private var configuredSampleRate: Int = 0
+    private var currentVolume: Float = 1.0f
     private var released = false
 
     override fun configure(sampleRate: Int) {
@@ -92,6 +94,7 @@ class AndroidAudioTrackSink : AudioSink {
                 .setBufferSizeInBytes(minBuf * 2)
                 .build()
 
+            track.setVolume(currentVolume)
             audioTrack = track
             configuredSampleRate = sampleRate
         }
@@ -157,6 +160,16 @@ class AndroidAudioTrackSink : AudioSink {
             return runCatching {
                 track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
             }.getOrDefault(0L)
+        }
+    }
+
+    override fun setVolume(gain: Float) {
+        synchronized(lock) {
+            currentVolume = gain.coerceIn(0f, 1f)
+            val track = audioTrack ?: return
+            if (!released && track.state == AudioTrack.STATE_INITIALIZED) {
+                runCatching { track.setVolume(currentVolume) }
+            }
         }
     }
 
@@ -342,6 +355,12 @@ class AudioPlaybackPipeline(
             PlaybackStatus.PLAYING, PlaybackStatus.BUFFERING -> playFrom(_progress.value.sentenceIndex)
             PlaybackStatus.PAUSED -> speedChangedWhilePaused = true
             else -> Unit
+        }
+    }
+
+    fun setVolume(gain: Float) {
+        if (!released.get()) {
+            audioSink.setVolume(gain.coerceIn(0f, 1f))
         }
     }
 

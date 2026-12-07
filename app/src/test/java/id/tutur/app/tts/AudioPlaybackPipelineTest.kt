@@ -172,6 +172,24 @@ class AudioPlaybackPipelineTest {
         assertEquals(1, sink.releaseCount.get())
     }
 
+    @Test
+    fun setVolumeClampsGainAndDelegatesToSink() {
+        val engine = FakeTtsEngine(samplesPerChunk = 1102)
+        val sink = FakeAudioSink(autoAdvanceHead = true)
+        val pipeline = AudioPlaybackPipeline(engine = engine, audioSink = sink)
+
+        try {
+            pipeline.setVolume(0.4f)
+            assertEquals(0.4f, sink.lastVolume, 0.001f)
+            pipeline.setVolume(-0.5f)
+            assertEquals(0.0f, sink.lastVolume, 0.001f)
+            pipeline.setVolume(2.0f)
+            assertEquals(1.0f, sink.lastVolume, 0.001f)
+        } finally {
+            pipeline.release()
+        }
+    }
+
     private suspend fun awaitCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!predicate()) {
@@ -225,6 +243,7 @@ class AudioPlaybackPipelineTest {
         val pausedCount = AtomicInteger(0)
         val flushCount = AtomicInteger(0)
         val releaseCount = AtomicInteger(0)
+        @Volatile var lastVolume: Float = 1.0f
 
         override fun configure(sampleRate: Int) = Unit
 
@@ -249,6 +268,10 @@ class AudioPlaybackPipelineTest {
         }
 
         override fun playbackHeadPosition(): Long = headPosition.get()
+
+        override fun setVolume(gain: Float) {
+            lastVolume = gain
+        }
 
         override fun release() {
             releaseCount.incrementAndGet()

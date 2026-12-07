@@ -1,6 +1,12 @@
 package id.tutur.app.ui.reader
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -89,6 +95,7 @@ import id.tutur.app.data.HighlightMode
 import id.tutur.app.data.ReaderFont
 import id.tutur.app.data.ReaderPrefs
 import id.tutur.app.data.db.ChapterEntity
+import id.tutur.app.service.SleepTimerState
 import id.tutur.app.tts.AudioPlaybackPipeline
 import id.tutur.app.tts.PlaybackStatus
 import id.tutur.app.tts.TextProcessor
@@ -107,6 +114,7 @@ private enum class ReaderSheet {
     SPEED,
     DISPLAY,
     TOC,
+    SLEEP_TIMER,
 }
 
 private val SPEED_PRESETS = listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.8f, 2.0f)
@@ -139,8 +147,49 @@ fun ReaderScreen(
     var activeSheet by remember { mutableStateOf<ReaderSheet?>(null) }
     var isAutoScrollPausedByUser by remember { mutableStateOf(false) }
     var isProgrammaticScroll by remember { mutableStateOf(false) }
+    var scrolledInitialKey by remember { mutableStateOf<String?>(null) }
+    var askedNotifPermission by remember { mutableStateOf(false) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { _ -> }
+
+    fun ensureNotificationPermissionOnce() {
+        if (askedNotifPermission || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            askedNotifPermission = true
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val listState = rememberLazyListState()
+
+    // Auto-Resume: jump immediately to last saved sentence when opening a book or chapter
+    LaunchedEffect(state.book?.id, state.currentChapterIndex, state.paragraphs.isNotEmpty()) {
+        val id = state.book?.id ?: return@LaunchedEffect
+        if (state.paragraphs.isEmpty()) return@LaunchedEffect
+        val key = "${id}_${state.currentChapterIndex}"
+        if (scrolledInitialKey == key) return@LaunchedEffect
+        scrolledInitialKey = key
+
+        if (state.activeSentenceIndex > 0) {
+            val viewportHeight = listState.layoutInfo.viewportSize.height
+            val topAnchorOffset = if (viewportHeight > 0) -(viewportHeight * 0.30f).roundToInt() else 0
+            isProgrammaticScroll = true
+            try {
+                listState.scrollToItem(
+                    index = state.activeParagraphIndex + 1,
+                    scrollOffset = topAnchorOffset,
+                )
+            } finally {
+                isProgrammaticScroll = false
+            }
+        }
+    }
 
     // Auto-hide top bar in immersive focus mode while audio is actively playing
     LaunchedEffect(state.playbackStatus, activeSheet) {
@@ -312,6 +361,7 @@ fun ReaderScreen(
                                         } else {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             isAutoScrollPausedByUser = false
+                                            ensureNotificationPermissionOnce()
                                             viewModel.jumpToSentence(tappedSentence, autoPlay = true)
                                         }
                                     }
@@ -391,6 +441,7 @@ fun ReaderScreen(
                 totalSentences = state.segments.size,
                 engineName = state.engineName,
                 errorMessage = state.errorMessage,
+                sleepTimer = state.sleepTimer,
                 surfaceColor = animSurface,
                 textPrimary = animTextPrimary,
                 textSecondary = animTextSecondary,
@@ -404,6 +455,11 @@ fun ReaderScreen(
                 },
                 onTogglePlayPause = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (state.playbackStatus != PlaybackStatus.PLAYING &&
+                        state.playbackStatus != PlaybackStatus.BUFFERING
+                    ) {
+                        ensureNotificationPermissionOnce()
+                    }
                     viewModel.togglePlayPause()
                 },
                 onNextSentence = {
@@ -411,7 +467,7 @@ fun ReaderScreen(
                     isAutoScrollPausedByUser = false
                     viewModel.nextSentence()
                 },
-                onTocClick = { activeSheet = ReaderSheet.TOC },
+                onSleepTimerClick = { activeSheet = ReaderSheet.SLEEP_TIMER },
             )
         }
     }
@@ -477,6 +533,28 @@ fun ReaderScreen(
                         activeSheet = null
                         isAutoScrollPausedByUser = false
                         viewModel.selectChapter(idx)
+                    },
+                )
+            }
+        }
+
+        ReaderSheet.SLEEP_TIMER -> {
+            ModalBottomSheet(
+                onDismissRequest = { activeSheet = null },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = animSurface,
+                contentColor = animTextPrimary,
+            ) {
+                SleepTimerSheetContent(
+                    sleepTimer = state.sleepTimer,
+                    accentColor = animAccent,
+                    onAccentColor = onAccent,
+                    textPrimary = animTextPrimary,
+                    textSecondary = animTextSecondary,
+                    onPresetSelected = { preset ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.setSleepTimer(preset)
+                        activeSheet = null
                     },
                 )
             }
@@ -580,6 +658,7 @@ private fun ReaderAudioDock(
     totalSentences: Int,
     engineName: String,
     errorMessage: String?,
+    sleepTimer: SleepTimerState,
     surfaceColor: Color,
     textPrimary: Color,
     textSecondary: Color,
@@ -589,7 +668,7 @@ private fun ReaderAudioDock(
     onPreviousSentence: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNextSentence: () -> Unit,
-    onTocClick: () -> Unit,
+    onSleepTimerClick: () -> Unit,
 ) {
     val progressFraction = if (totalSentences <= 1) {
         if (totalSentences == 1) 1f else 0f
@@ -638,7 +717,14 @@ private fun ReaderAudioDock(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (engineName.isNotBlank()) {
+                if (sleepTimer.isActive) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "🌙 ${sleepTimer.formatBadge()}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = accentColor,
+                    )
+                } else if (engineName.isNotBlank()) {
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = engineName,
@@ -735,16 +821,24 @@ private fun ReaderAudioDock(
                     )
                 }
 
-                // TOC button (48dp)
-                IconButton(
-                    onClick = onTocClick,
+                // Sleep Timer button (48dp)
+                Surface(
+                    onClick = onSleepTimerClick,
+                    shape = CircleShape,
+                    color = if (sleepTimer.isActive) accentColor.copy(alpha = 0.14f) else Color.Transparent,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.List,
-                        contentDescription = "Daftar bab",
-                        tint = textPrimary,
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        SleepMoonIcon(
+                            tint = if (sleepTimer.isActive) accentColor else textPrimary,
+                            filled = sleepTimer.isActive,
+                            contentDescription = if (sleepTimer.isActive) {
+                                "Timer tidur aktif ${sleepTimer.formatBadge()}"
+                            } else {
+                                "Atur timer tidur"
+                            },
+                        )
+                    }
                 }
             }
         }
