@@ -29,8 +29,8 @@ android {
         applicationId = "id.tutur.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0-sprint03"
+        versionCode = 4
+        versionName = "0.4.0-sprint04"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -72,6 +72,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.datastore.preferences)
     implementation(libs.jsoup)
     implementation(libs.pdfbox.android)
     implementation(files(sherpaOnnxAar))

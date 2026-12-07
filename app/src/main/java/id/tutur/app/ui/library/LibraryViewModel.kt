@@ -64,7 +64,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun openBook(book: BookEntity) {
         viewModelScope.launch {
             bookDao.touchLastRead(book.id, System.currentTimeMillis())
-            _messages.tryEmit("Membuka \"${book.title}\" — layar pembaca hadir di Sprint 04")
         }
     }
 

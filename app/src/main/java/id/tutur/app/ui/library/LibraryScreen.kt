@@ -82,6 +82,7 @@ private val SUPPORTED_MIME_TYPES = arrayOf(
 fun LibraryScreen(
     currentTheme: TuturThemeMode,
     onThemeSelected: (TuturThemeMode) -> Unit,
+    onOpenBook: (Long) -> Unit = {},
     viewModel: LibraryViewModel = viewModel(),
 ) {
     val booksState by viewModel.books.collectAsState()
@@ -198,7 +199,10 @@ fun LibraryScreen(
                                 textPrimary = animTextPrimary,
                                 textSecondary = animTextSecondary,
                                 accentColor = animAccent,
-                                onOpen = { viewModel.openBook(heroBook) },
+                                onOpen = {
+                                    viewModel.openBook(heroBook)
+                                    onOpenBook(heroBook.id)
+                                },
                             )
                         }
 
@@ -231,7 +235,10 @@ fun LibraryScreen(
                                 textPrimary = animTextPrimary,
                                 textSecondary = animTextSecondary,
                                 accentColor = animAccent,
-                                onOpen = { viewModel.openBook(book) },
+                                onOpen = {
+                                    viewModel.openBook(book)
+                                    onOpenBook(book.id)
+                                },
                                 onDeleteRequest = { bookToDelete = book },
                             )
                         }
