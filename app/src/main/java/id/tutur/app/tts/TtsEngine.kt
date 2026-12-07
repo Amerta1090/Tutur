@@ -95,14 +95,18 @@ class SherpaPiperEngine(
                 }
 
                 try {
+                    // Explicit Function1 object (not Kotlin 2.0 invokedynamic lambda) so JNI
+                    // GetMethodID("invoke", "([F)Ljava/lang/Integer;") resolves reliably on ART.
+                    val callback = object : (FloatArray) -> Int {
+                        override fun invoke(samples: FloatArray): Int =
+                            if (!released.get() && shouldContinue()) 1 else 0
+                    }
                     val audio = activeTts.generateWithCallback(
                         text = text,
                         sid = 0,
                         speed = speed.coerceIn(0.75f, 2.0f),
-                    ) { _ ->
-                        // sherpa-onnx contract: 1 = continue, 0 = abort immediately
-                        if (!released.get() && shouldContinue()) 1 else 0
-                    }
+                        callback = callback,
+                    )
 
                     if (released.get() || !shouldContinue() || audio.samples.isEmpty()) {
                         null
