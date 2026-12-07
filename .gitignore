@@ -33,3 +33,7 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Downloaded native AARs (fetched automatically by Gradle)
+app/libs/*.aar
+app/libs/*.tmp

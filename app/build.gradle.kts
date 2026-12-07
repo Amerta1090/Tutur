@@ -1,8 +1,24 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+}
+
+// Fetch prebuilt sherpa-onnx v1.13.8 AAR (last v1.x with built-in espeak-ng for Piper models)
+val sherpaOnnxVersion = "1.13.8"
+val sherpaOnnxAar = file("libs/sherpa-onnx-$sherpaOnnxVersion.aar")
+if (!sherpaOnnxAar.exists()) {
+    sherpaOnnxAar.parentFile.mkdirs()
+    val tmp = file("libs/sherpa-onnx-$sherpaOnnxVersion.aar.tmp")
+    val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar"
+    logger.lifecycle("Downloading $url ...")
+    URI(url).toURL().openStream().use { input ->
+        tmp.outputStream().use { output -> input.copyTo(output) }
+    }
+    tmp.renameTo(sherpaOnnxAar)
 }
 
 android {
@@ -13,8 +29,13 @@ android {
         applicationId = "id.tutur.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-sprint02"
+        versionCode = 3
+        versionName = "0.3.0-sprint03"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters += setOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildTypes {
@@ -53,7 +74,11 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.jsoup)
     implementation(libs.pdfbox.android)
+    implementation(files(sherpaOnnxAar))
 
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
