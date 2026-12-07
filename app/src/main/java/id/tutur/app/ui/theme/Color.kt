@@ -29,5 +29,5 @@ val MalamAccent = Color(0xFFE09165)
 val MalamHighlightSentence = Color(0xFF262C38)
 val MalamHighlightWord = Color(0xFF3B4659)
 
-val OnAccentLight = Color(0xFFFAF9F6)
+val OnAccentLight = Color(0xFFFFFEFC)
 val OnAccentDark = Color(0xFF16181D)

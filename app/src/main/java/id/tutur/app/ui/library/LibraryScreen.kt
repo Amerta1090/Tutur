@@ -22,10 +22,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
@@ -181,6 +183,7 @@ fun LibraryScreen(
                 }
                 else -> {
                     val heroBook = books.first()
+                    val otherBooks = books.drop(1)
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
@@ -203,44 +206,47 @@ fun LibraryScreen(
                                     viewModel.openBook(heroBook)
                                     onOpenBook(heroBook.id)
                                 },
+                                onDeleteRequest = { bookToDelete = heroBook },
                             )
                         }
 
-                        item(key = "section-header") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp, bottom = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Koleksi Buku",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = animTextPrimary,
-                                )
-                                Text(
-                                    text = "${books.size} buku",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = animTextSecondary,
+                        if (otherBooks.isNotEmpty()) {
+                            item(key = "section-header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Koleksi Lainnya",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = animTextPrimary,
+                                    )
+                                    Text(
+                                        text = "${books.size} buku",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = animTextSecondary,
+                                    )
+                                }
+                            }
+
+                            items(otherBooks, key = { it.id }) { book ->
+                                BookListRow(
+                                    book = book,
+                                    surfaceColor = animSurface,
+                                    highlightColor = animHighlight,
+                                    textPrimary = animTextPrimary,
+                                    textSecondary = animTextSecondary,
+                                    accentColor = animAccent,
+                                    onOpen = {
+                                        viewModel.openBook(book)
+                                        onOpenBook(book.id)
+                                    },
+                                    onDeleteRequest = { bookToDelete = book },
                                 )
                             }
-                        }
-
-                        items(books, key = { it.id }) { book ->
-                            BookListRow(
-                                book = book,
-                                surfaceColor = animSurface,
-                                highlightColor = animHighlight,
-                                textPrimary = animTextPrimary,
-                                textSecondary = animTextSecondary,
-                                accentColor = animAccent,
-                                onOpen = {
-                                    viewModel.openBook(book)
-                                    onOpenBook(book.id)
-                                },
-                                onDeleteRequest = { bookToDelete = book },
-                            )
                         }
                     }
                 }
@@ -370,6 +376,7 @@ private fun ContinueReadingHeroCard(
     textSecondary: Color,
     accentColor: Color,
     onOpen: () -> Unit,
+    onDeleteRequest: () -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -398,14 +405,31 @@ private fun ContinueReadingHeroCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = "LANJUTKAN MEMBACA",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 0.8.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = accentColor,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "LANJUTKAN MEMBACA",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                letterSpacing = 0.8.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = accentColor,
+                        )
+                        IconButton(
+                            onClick = onDeleteRequest,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Hapus ${book.title}",
+                                tint = textSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                     Text(
                         text = book.title,
                         style = MaterialTheme.typography.titleMedium.copy(
@@ -447,6 +471,7 @@ private fun ContinueReadingHeroCard(
                     color = accentColor,
                     trackColor = highlightColor,
                     strokeCap = StrokeCap.Round,
+                    drawStopIndicator = {},
                 )
                 Text(
                     text = "${book.progressPercent}% · ${formatRemainingTime(book.wordCount, book.progressPercent)}",
@@ -576,6 +601,7 @@ private fun EmptyLibraryState(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {

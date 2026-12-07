@@ -27,34 +27,40 @@ data class TuturPalette(
     val highlightWord: Color,
 )
 
+private val SepiaPalette = TuturPalette(
+    canvas = SepiaCanvas,
+    surface = SepiaSurface,
+    textPrimary = SepiaTextPrimary,
+    textSecondary = SepiaTextSecondary,
+    accent = SepiaAccent,
+    highlightSentence = SepiaHighlightSentence,
+    highlightWord = SepiaHighlightWord,
+)
+
+private val SiangPalette = TuturPalette(
+    canvas = SiangCanvas,
+    surface = SiangSurface,
+    textPrimary = SiangTextPrimary,
+    textSecondary = SiangTextSecondary,
+    accent = SiangAccent,
+    highlightSentence = SiangHighlightSentence,
+    highlightWord = SiangHighlightWord,
+)
+
+private val MalamPalette = TuturPalette(
+    canvas = MalamCanvas,
+    surface = MalamSurface,
+    textPrimary = MalamTextPrimary,
+    textSecondary = MalamTextSecondary,
+    accent = MalamAccent,
+    highlightSentence = MalamHighlightSentence,
+    highlightWord = MalamHighlightWord,
+)
+
 fun paletteFor(mode: TuturThemeMode): TuturPalette = when (mode) {
-    TuturThemeMode.SEPIA -> TuturPalette(
-        canvas = SepiaCanvas,
-        surface = SepiaSurface,
-        textPrimary = SepiaTextPrimary,
-        textSecondary = SepiaTextSecondary,
-        accent = SepiaAccent,
-        highlightSentence = SepiaHighlightSentence,
-        highlightWord = SepiaHighlightWord,
-    )
-    TuturThemeMode.SIANG -> TuturPalette(
-        canvas = SiangCanvas,
-        surface = SiangSurface,
-        textPrimary = SiangTextPrimary,
-        textSecondary = SiangTextSecondary,
-        accent = SiangAccent,
-        highlightSentence = SiangHighlightSentence,
-        highlightWord = SiangHighlightWord,
-    )
-    TuturThemeMode.MALAM -> TuturPalette(
-        canvas = MalamCanvas,
-        surface = MalamSurface,
-        textPrimary = MalamTextPrimary,
-        textSecondary = MalamTextSecondary,
-        accent = MalamAccent,
-        highlightSentence = MalamHighlightSentence,
-        highlightWord = MalamHighlightWord,
-    )
+    TuturThemeMode.SEPIA -> SepiaPalette
+    TuturThemeMode.SIANG -> SiangPalette
+    TuturThemeMode.MALAM -> MalamPalette
 }
 
 private fun colorSchemeFor(mode: TuturThemeMode, p: TuturPalette): ColorScheme =

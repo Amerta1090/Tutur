@@ -46,6 +46,17 @@ class BookParsersTest {
     }
 
     @Test
+    fun txtParserRejectsOversizedInput() {
+        try {
+            val payload = "A".repeat(256).toByteArray(StandardCharsets.UTF_8)
+            TxtParser.parse(ByteArrayInputStream(payload), "besar.txt", maxBytes = 128)
+            fail("Expected BookParseException for oversized TXT")
+        } catch (e: BookParseException) {
+            assertTrue(e.message!!.contains("terlalu besar", ignoreCase = true))
+        }
+    }
+
+    @Test
     fun epubParserExtractsMetadataAndSpineChaptersInOrder() {
         val epubBytes = buildMinimalEpub(
             title = "Senja di Pelabuhan",

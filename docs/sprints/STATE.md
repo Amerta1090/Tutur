@@ -10,10 +10,7 @@
 - **Active Skills:** `/ponytail` (level: `full`), `/ponytail-review`, `android-cli`, `android-device-hub`, `compose-preview`, `mobbin` (`best-practices`, `search`, `redesign-screen`)
 
 ## Open P1 Notes from Previous Judge
-- **Sprint 01 P1-1 (Aksesibilitas & Visual):** Gunakan `Modifier.selectableGroup()` + `Modifier.selectable(selected = ...)` untuk radio/theme selector agar TalkBack mengumumkan state terpilih; animasikan juga `accent`/`textSecondary`/`highlight*` saat ganti tema; verifikasi screenshot mode Siang & Malam (di Sprint 01 baru Sepia yang terverifikasi visual).
-- **Sprint 01 P1-2 (Kontras WCAG AA & Alokasi):** Kontras `OnAccentLight` (`#FAF9F6`) di atas `SepiaAccent` (`#B85D3B`) ~4.31:1 (sedikit di bawah 4.5:1 untuk teks 14sp) — perhalus sedikit saat membuat komponen tombol permanen; jadikan palet di `paletteFor()` sebagai `private val` konstan agar tidak alokasi ulang saat rekomposisi; perluas `TuturThemeTest` untuk seluruh token Siang/Malam & highlight.
-- **Sprint 02 P1-1 (SAF E2E & Guard `TxtParser`):** Lakukan smoke test impor file `.txt`, `.epub`, dan `.pdf` nyata via SAF di vivo V2157 (verifikasi runtime `PDFBoxResourceLoader` & deteksi MIME `.epub`), serta tambahkan batas ukuran defensif di `TxtParser` setara guard `EpubParser`.
-- **Sprint 02 P1-2 (Polish `LibraryScreen`):** Bungkus `EmptyLibraryState` dengan `verticalScroll` (aman untuk font besar/landscape), rapikan tampilan saat hanya ada 1 buku (Hero Card vs Koleksi Buku), dan hilangkan stop-indicator M3 di ujung kanan `LinearProgressIndicator` saat progres 0%.
+- Tidak ada P1 kode/UI terbuka (seluruh P1 Sprint 01–04 telah diselesaikan; uji manual SAF impor file `.txt`/`.epub`/`.pdf` nyata dapat dilakukan di Sprint 06 atau langsung lewat tombol "+ Impor Buku").
 
 ## History Log
 | Sprint | Status | Judge Score | Ringkasan |
