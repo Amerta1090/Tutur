@@ -265,18 +265,22 @@ fun ReaderScreen(
                         items = state.paragraphs,
                         key = { "c${state.currentChapterIndex}_p${it.paragraphIndex}" },
                     ) { paragraph ->
+                        val isActiveParagraph = paragraph.segments.any { it.index == state.activeSentenceIndex }
+                        val effectiveSentenceIndex = if (isActiveParagraph) state.activeSentenceIndex else -1
+                        val effectiveWordIndex = if (isActiveParagraph) state.activeWordIndex else -1
+
                         val annotated = remember(
                             paragraph,
-                            state.activeSentenceIndex,
-                            state.activeWordIndex,
+                            effectiveSentenceIndex,
+                            effectiveWordIndex,
                             state.prefs.highlightMode,
                             animHighlightSentence,
                             animHighlightWord,
                         ) {
                             buildParagraphAnnotatedString(
                                 paragraph = paragraph,
-                                activeSentenceIndex = state.activeSentenceIndex,
-                                activeWordIndex = state.activeWordIndex,
+                                activeSentenceIndex = effectiveSentenceIndex,
+                                activeWordIndex = effectiveWordIndex,
                                 highlightMode = state.prefs.highlightMode,
                                 sentenceHighlightColor = animHighlightSentence,
                                 wordHighlightColor = animHighlightWord,
@@ -291,7 +295,7 @@ fun ReaderScreen(
                             onTextLayout = { layoutResult = it },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .pointerInput(paragraph) {
+                                .pointerInput(paragraph, state.activeSentenceIndex, state.playbackStatus) {
                                     detectTapGestures { tapOffset ->
                                         val layout = layoutResult
                                         if (layout == null) {
@@ -300,12 +304,15 @@ fun ReaderScreen(
                                         }
                                         val charOffset = layout.getOffsetForPosition(tapOffset)
                                         val tappedSentence = findSentenceAtOffset(paragraph, charOffset)
-                                        if (tappedSentence != null) {
+                                        if (tappedSentence == null ||
+                                            (tappedSentence == state.activeSentenceIndex &&
+                                                state.playbackStatus == PlaybackStatus.PLAYING)
+                                        ) {
+                                            chromeVisible = !chromeVisible
+                                        } else {
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             isAutoScrollPausedByUser = false
                                             viewModel.jumpToSentence(tappedSentence, autoPlay = true)
-                                        } else {
-                                            chromeVisible = !chromeVisible
                                         }
                                     }
                                 },
@@ -325,7 +332,7 @@ fun ReaderScreen(
             ReaderTopBar(
                 chapterTitle = state.currentChapter?.title ?: state.book?.title.orEmpty(),
                 bookTitle = state.book?.title.orEmpty(),
-                surfaceColor = animSurface.copy(alpha = 0.96f),
+                surfaceColor = animSurface,
                 textPrimary = animTextPrimary,
                 textSecondary = animTextSecondary,
                 onBack = onBack,
@@ -384,7 +391,7 @@ fun ReaderScreen(
                 totalSentences = state.segments.size,
                 engineName = state.engineName,
                 errorMessage = state.errorMessage,
-                surfaceColor = animSurface.copy(alpha = 0.97f),
+                surfaceColor = animSurface,
                 textPrimary = animTextPrimary,
                 textSecondary = animTextSecondary,
                 accentColor = animAccent,

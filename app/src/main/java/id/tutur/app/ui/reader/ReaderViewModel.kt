@@ -19,6 +19,7 @@ import id.tutur.app.tts.TextProcessor
 import id.tutur.app.tts.createTtsEngine
 import id.tutur.app.ui.theme.TuturThemeMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,6 +72,7 @@ class ReaderViewModel(
 
     private var lastSavedSentence = -1
     private var lastSavedChapter = -1
+    private var chapterLoadJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -143,24 +145,30 @@ class ReaderViewModel(
         val safeChapter = chapterIndex.coerceIn(0, chapters.lastIndex)
         val chapter = chapters[safeChapter]
 
-        val segments = pipeline.loadChapter(chapter.contentText)
-        val paragraphs = groupSegmentsIntoParagraphs(chapter.contentText, segments)
-        val safeSentence = if (segments.isEmpty()) 0 else startSentence.coerceIn(0, segments.lastIndex)
+        chapterLoadJob?.cancel()
+        chapterLoadJob = viewModelScope.launch {
+            val (segments, paragraphs) = withContext(Dispatchers.Default) {
+                val segs = TextProcessor.chunkChapter(chapter.contentText)
+                segs to groupSegmentsIntoParagraphs(chapter.contentText, segs)
+            }
+            pipeline.loadSegments(segments)
+            val safeSentence = if (segments.isEmpty()) 0 else startSentence.coerceIn(0, segments.lastIndex)
 
-        _uiState.update {
-            it.copy(
-                currentChapterIndex = safeChapter,
-                segments = segments,
-                paragraphs = paragraphs,
-                activeSentenceIndex = safeSentence,
-                activeWordIndex = 0,
-                errorMessage = null,
-            )
-        }
+            _uiState.update {
+                it.copy(
+                    currentChapterIndex = safeChapter,
+                    segments = segments,
+                    paragraphs = paragraphs,
+                    activeSentenceIndex = safeSentence,
+                    activeWordIndex = 0,
+                    errorMessage = null,
+                )
+            }
 
-        persistProgressIfChanged(safeChapter, safeSentence)
-        if (autoPlay && segments.isNotEmpty()) {
-            pipeline.playFrom(safeSentence)
+            persistProgressIfChanged(safeChapter, safeSentence)
+            if (autoPlay && segments.isNotEmpty()) {
+                pipeline.playFrom(safeSentence)
+            }
         }
     }
 
