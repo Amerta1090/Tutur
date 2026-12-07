@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,9 +59,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +91,9 @@ fun LibraryScreen(
     currentTheme: TuturThemeMode,
     onThemeSelected: (TuturThemeMode) -> Unit,
     onOpenBook: (Long) -> Unit = {},
+    onOpenVoiceManager: () -> Unit = {},
+    showVoiceOnboarding: Boolean = false,
+    onDismissVoiceOnboarding: () -> Unit = {},
     viewModel: LibraryViewModel = viewModel(),
 ) {
     val booksState by viewModel.books.collectAsState()
@@ -155,6 +164,7 @@ fun LibraryScreen(
             LibraryHeader(
                 currentTheme = currentTheme,
                 onThemeSelected = onThemeSelected,
+                onOpenVoiceManager = onOpenVoiceManager,
                 surfaceColor = animSurface,
                 canvasColor = animCanvas,
                 textPrimary = animTextPrimary,
@@ -194,6 +204,19 @@ fun LibraryScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        if (showVoiceOnboarding) {
+                            item(key = "voice-onboarding") {
+                                VoiceOnboardingCard(
+                                    surfaceColor = animSurface,
+                                    textPrimary = animTextPrimary,
+                                    textSecondary = animTextSecondary,
+                                    accentColor = animAccent,
+                                    onDownloadClick = onOpenVoiceManager,
+                                    onUseSystemClick = onDismissVoiceOnboarding,
+                                )
+                            }
+                        }
+
                         item(key = "hero-${heroBook.id}") {
                             ContinueReadingHeroCard(
                                 book = heroBook,
@@ -290,6 +313,7 @@ fun LibraryScreen(
 private fun LibraryHeader(
     currentTheme: TuturThemeMode,
     onThemeSelected: (TuturThemeMode) -> Unit,
+    onOpenVoiceManager: () -> Unit,
     surfaceColor: Color,
     canvasColor: Color,
     textPrimary: Color,
@@ -303,7 +327,7 @@ private fun LibraryHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "Tutur",
                 style = MaterialTheme.typography.headlineSmall,
@@ -316,10 +340,27 @@ private fun LibraryHeader(
             )
         }
 
-        Surface(
-            color = surfaceColor,
-            shape = RoundedCornerShape(14.dp),
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            Surface(
+                onClick = onOpenVoiceManager,
+                color = surfaceColor,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .size(48.dp)
+                    .semantics { contentDescription = "Pengaturan suara offline" },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    VoiceWaveIcon(tint = textPrimary)
+                }
+            }
+
+            Surface(
+                color = surfaceColor,
+                shape = RoundedCornerShape(14.dp),
+            ) {
             Row(
                 modifier = Modifier
                     .selectableGroup()
@@ -361,6 +402,92 @@ private fun LibraryHeader(
                             )
                         }
                     }
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun VoiceWaveIcon(tint: Color) {
+    Canvas(modifier = Modifier.size(20.dp)) {
+        val barWidth = size.width * 0.16f
+        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+        val heights = listOf(0.42f, 0.84f, 0.56f)
+        val xPositions = listOf(0.18f, 0.42f, 0.66f)
+        for (i in heights.indices) {
+            val h = size.height * heights[i]
+            val top = (size.height - h) / 2f
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(size.width * xPositions[i], top),
+                size = Size(barWidth, h),
+                cornerRadius = radius,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoiceOnboardingCard(
+    surfaceColor: Color,
+    textPrimary: Color,
+    textSecondary: Color,
+    accentColor: Color,
+    onDownloadClick: () -> Unit,
+    onUseSystemClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = surfaceColor,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Pasang Suara Offline Indonesia",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = textPrimary,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Unduh paket Piper 1x (~64 MB) untuk suara bacaan yang lebih natural tanpa internet, atau pakai suara bawaan HP dulu.",
+                style = MaterialTheme.typography.bodySmall,
+                color = textSecondary,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = onDownloadClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentColor,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        text = "Unduh (64 MB)",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                }
+                OutlinedButton(
+                    onClick = onUseSystemClick,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        text = "Pakai Sistem",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = textPrimary,
+                    )
                 }
             }
         }

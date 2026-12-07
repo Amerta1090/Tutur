@@ -22,6 +22,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import id.tutur.app.MainActivity
 import id.tutur.app.R
+import id.tutur.app.data.ReaderPreferencesRepository
 import id.tutur.app.data.ReaderPrefs
 import id.tutur.app.data.db.AppDatabase
 import id.tutur.app.data.db.BookDao
@@ -44,6 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -110,6 +112,7 @@ class TtsPlaybackService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var bookDao: BookDao
+    private lateinit var prefsRepo: ReaderPreferencesRepository
     private lateinit var audioManager: AudioManager
     private lateinit var notificationManager: NotificationManager
     private lateinit var mediaSession: MediaSession
@@ -128,6 +131,8 @@ class TtsPlaybackService : Service() {
     private var loadedChapterIndex: Int = -1
     private var loadedSegments: List<SentenceSegment> = emptyList()
     private var currentSpeed: Float = 1.0f
+    @Volatile
+    private var preferSystemTts: Boolean = false
 
     private var hasAudioFocus = false
     private var resumeOnFocusGain = false
@@ -181,6 +186,7 @@ class TtsPlaybackService : Service() {
         super.onCreate()
         activeInstance = this
         bookDao = AppDatabase.getInstance(applicationContext).bookDao()
+        prefsRepo = ReaderPreferencesRepository(applicationContext)
         audioManager = getSystemService(AudioManager::class.java)
         notificationManager = getSystemService(NotificationManager::class.java)
 
@@ -305,6 +311,7 @@ class TtsPlaybackService : Service() {
             val safeChapter = chapterIndex.coerceIn(0, loadedChapters.lastIndex)
             val chapter = loadedChapters[safeChapter]
 
+            preferSystemTts = runCatching { prefsRepo.prefs.first().preferSystemTts }.getOrDefault(preferSystemTts)
             val activePipeline = ensurePipeline()
             activePipeline.setSpeed(clampedSpeed)
 
@@ -339,7 +346,7 @@ class TtsPlaybackService : Service() {
 
             if (!requestAudioFocus()) {
                 _session.update { it.copy(status = PlaybackStatus.PAUSED) }
-                updateMediaSessionAndNotification()
+                demoteForegroundKeepNotification()
                 return@launch
             }
 
@@ -381,7 +388,10 @@ class TtsPlaybackService : Service() {
             loadedChapterIndex == state.chapterIndex &&
             loadedSegments.isNotEmpty()
         ) {
-            if (!requestAudioFocus()) return
+            if (!requestAudioFocus()) {
+                demoteForegroundKeepNotification()
+                return
+            }
             registerNoisyReceiver()
             promoteToForeground()
             applyEffectiveVolume()
@@ -517,7 +527,12 @@ class TtsPlaybackService : Service() {
                     lastNotifiedSecond = sec
                     updateMediaSessionAndNotification()
                 }
-                delay(SLEEP_TIMER_TICK_MS)
+                val nextDelay = if (remaining <= SleepTimerState.FADE_OUT_MS + 1_000L) {
+                    SLEEP_TIMER_FADE_TICK_MS
+                } else {
+                    SLEEP_TIMER_IDLE_TICK_MS
+                }
+                delay(nextDelay)
             }
         }
     }
@@ -592,7 +607,7 @@ class TtsPlaybackService : Service() {
 
     private fun ensurePipeline(): AudioPlaybackPipeline {
         pipeline?.let { return it }
-        val newEngine = engine ?: createTtsEngine(applicationContext).also { engine = it }
+        val newEngine = engine ?: createTtsEngine(applicationContext, preferSystemTts).also { engine = it }
         val newPipeline = AudioPlaybackPipeline(
             engine = newEngine,
             ownsEngine = false,
@@ -674,6 +689,18 @@ class TtsPlaybackService : Service() {
             abandonAudioFocus()
             demoteForegroundKeepNotification()
             scheduleIdleRelease()
+        }
+    }
+
+    internal fun handleReloadEngine() {
+        val wasPlaying = isCurrentlyActive()
+        val state = _session.value
+        val bookId = state.bookId
+        releasePipelineAndEngine()
+        loadedChapterIndex = -1
+        loadedSegments = emptyList()
+        if (wasPlaying && bookId != null) {
+            handlePlayBook(bookId, state.chapterIndex, state.sentenceIndex, currentSpeed)
         }
     }
 
@@ -992,7 +1019,8 @@ class TtsPlaybackService : Service() {
 
         internal const val IDLE_RELEASE_TIMEOUT_MS = 10 * 60 * 1000L
         private const val PROGRESS_SAVE_DEBOUNCE_MS = 800L
-        private const val SLEEP_TIMER_TICK_MS = 200L
+        private const val SLEEP_TIMER_IDLE_TICK_MS = 1_000L
+        private const val SLEEP_TIMER_FADE_TICK_MS = 200L
         private const val DUCK_VOLUME = 0.25f
 
         private val _session = MutableStateFlow(PlaybackSessionState())
@@ -1049,6 +1077,10 @@ class TtsPlaybackService : Service() {
 
         fun setSpeed(speed: Float) {
             activeInstance?.handleSetSpeed(speed)
+        }
+
+        fun reloadEngine() {
+            activeInstance?.handleReloadEngine()
         }
 
         fun setSleepTimer(preset: SleepTimerPreset) {

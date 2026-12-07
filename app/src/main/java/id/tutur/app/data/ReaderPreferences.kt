@@ -3,6 +3,7 @@ package id.tutur.app.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -30,6 +31,8 @@ data class ReaderPrefs(
     val font: ReaderFont = ReaderFont.LITERATA,
     val highlightMode: HighlightMode = HighlightMode.WORD_AND_SENTENCE,
     val speechSpeed: Float = 1.0f,
+    val preferSystemTts: Boolean = false,
+    val voiceOnboardingDismissed: Boolean = false,
 ) {
     companion object {
         const val MIN_FONT_SIZE_SP = 14
@@ -55,6 +58,8 @@ class ReaderPreferencesRepository(context: Context) {
             font = parseEnum(p[KEY_FONT], ReaderFont.LITERATA),
             highlightMode = parseEnum(p[KEY_HIGHLIGHT_MODE], HighlightMode.WORD_AND_SENTENCE),
             speechSpeed = ReaderPrefs.clampSpeed(p[KEY_SPEED] ?: 1.0f),
+            preferSystemTts = p[KEY_PREFER_SYSTEM_TTS] ?: false,
+            voiceOnboardingDismissed = p[KEY_VOICE_ONBOARDING_DISMISSED] ?: false,
         )
     }
 
@@ -78,12 +83,22 @@ class ReaderPreferencesRepository(context: Context) {
         dataStore.edit { it[KEY_SPEED] = ReaderPrefs.clampSpeed(speed) }
     }
 
+    suspend fun setPreferSystemTts(preferSystem: Boolean) {
+        dataStore.edit { it[KEY_PREFER_SYSTEM_TTS] = preferSystem }
+    }
+
+    suspend fun dismissVoiceOnboarding() {
+        dataStore.edit { it[KEY_VOICE_ONBOARDING_DISMISSED] = true }
+    }
+
     companion object {
         private val KEY_THEME = stringPreferencesKey("theme_mode")
         private val KEY_FONT_SIZE = intPreferencesKey("font_size_sp")
         private val KEY_FONT = stringPreferencesKey("reader_font")
         private val KEY_HIGHLIGHT_MODE = stringPreferencesKey("highlight_mode")
         private val KEY_SPEED = floatPreferencesKey("speech_speed")
+        private val KEY_PREFER_SYSTEM_TTS = booleanPreferencesKey("prefer_system_tts")
+        private val KEY_VOICE_ONBOARDING_DISMISSED = booleanPreferencesKey("voice_onboarding_dismissed")
 
         internal inline fun <reified T : Enum<T>> parseEnum(raw: String?, default: T): T =
             if (raw == null) default else runCatching { enumValueOf<T>(raw) }.getOrDefault(default)

@@ -719,11 +719,22 @@ private fun ReaderAudioDock(
                 )
                 if (sleepTimer.isActive) {
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "🌙 ${sleepTimer.formatBadge()}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = accentColor,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        SleepMoonIcon(
+                            tint = accentColor,
+                            filled = true,
+                            contentDescription = "",
+                            iconSize = 14.dp,
+                        )
+                        Text(
+                            text = sleepTimer.formatBadge(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = accentColor,
+                        )
+                    }
                 } else if (engineName.isNotBlank()) {
                     Spacer(Modifier.width(8.dp))
                     Text(

@@ -44,7 +44,8 @@ interface TtsEngine {
     fun release()
 }
 
-fun createTtsEngine(context: Context): TtsEngine {
+fun createTtsEngine(context: Context, preferSystemTts: Boolean = false): TtsEngine {
+    if (preferSystemTts) return SystemTtsFallbackEngine(context)
     val modelDir = SherpaPiperEngine.defaultModelDir(context)
     return if (SherpaPiperEngine.isModelAvailable(modelDir)) {
         SherpaPiperEngine(modelDir)

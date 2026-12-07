@@ -29,8 +29,8 @@ android {
         applicationId = "id.tutur.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0-sprint05"
+        versionCode = 6
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -40,7 +40,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
@@ -75,6 +80,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.jsoup)
     implementation(libs.pdfbox.android)
+    implementation(libs.commons.compress)
     implementation(files(sherpaOnnxAar))
 
     debugImplementation(libs.androidx.ui.tooling)

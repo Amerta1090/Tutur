@@ -10,8 +10,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -20,9 +24,11 @@ import androidx.navigation.navArgument
 import id.tutur.app.data.ReaderPreferencesRepository
 import id.tutur.app.data.ReaderPrefs
 import id.tutur.app.service.TtsPlaybackService
+import id.tutur.app.tts.VoiceModelManager
 import id.tutur.app.ui.library.LibraryScreen
 import id.tutur.app.ui.reader.ReaderScreen
 import id.tutur.app.ui.theme.TuturTheme
+import id.tutur.app.ui.voice.VoiceManagerScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -64,6 +70,12 @@ class MainActivity : ComponentActivity() {
                     startDestination = "library",
                 ) {
                     composable("library") {
+                        var isPiperInstalled by remember { mutableStateOf(true) }
+                        LaunchedEffect(prefs.voiceOnboardingDismissed) {
+                            isPiperInstalled = withContext(Dispatchers.IO) {
+                                VoiceModelManager.isModelInstalled(applicationContext)
+                            }
+                        }
                         LibraryScreen(
                             currentTheme = prefs.themeMode,
                             onThemeSelected = { mode ->
@@ -72,6 +84,19 @@ class MainActivity : ComponentActivity() {
                             onOpenBook = { bookId ->
                                 navController.navigate("reader/$bookId")
                             },
+                            onOpenVoiceManager = {
+                                navController.navigate("voice")
+                            },
+                            showVoiceOnboarding = !isPiperInstalled && !prefs.voiceOnboardingDismissed,
+                            onDismissVoiceOnboarding = {
+                                scope.launch { prefsRepo.dismissVoiceOnboarding() }
+                            },
+                        )
+                    }
+                    composable("voice") {
+                        VoiceManagerScreen(
+                            onBack = { navController.popBackStack() },
+                            isDarkTheme = prefs.themeMode.isDark,
                         )
                     }
                     composable(

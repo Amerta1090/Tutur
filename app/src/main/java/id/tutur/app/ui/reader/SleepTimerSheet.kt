@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.tutur.app.service.SleepTimerPreset
 import id.tutur.app.service.SleepTimerState
@@ -131,11 +132,16 @@ internal fun SleepMoonIcon(
     tint: Color,
     filled: Boolean,
     contentDescription: String,
+    iconSize: Dp = 22.dp,
 ) {
     Canvas(
         modifier = Modifier
-            .size(22.dp)
-            .semantics { this.contentDescription = contentDescription },
+            .size(iconSize)
+            .semantics {
+                if (contentDescription.isNotEmpty()) {
+                    this.contentDescription = contentDescription
+                }
+            },
     ) {
         val w = size.width
         val h = size.height
