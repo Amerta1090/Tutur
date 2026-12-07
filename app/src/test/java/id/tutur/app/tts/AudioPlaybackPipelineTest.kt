@@ -139,6 +139,26 @@ class AudioPlaybackPipelineTest {
     }
 
     @Test
+    fun drainLoopExitsGracefullyWhenPlaybackHeadStalls() = runBlocking {
+        val engine = FakeTtsEngine(samplesPerChunk = 1102)
+        // Simulates an OEM AudioTrack whose playbackHeadPosition never reaches writtenFrames
+        val sink = FakeAudioSink(autoAdvanceHead = false)
+        val pipeline = AudioPlaybackPipeline(engine = engine, audioSink = sink)
+
+        try {
+            pipeline.loadChapter("Kalimat uji stall guard.")
+            pipeline.playFrom(0)
+
+            awaitCondition(timeoutMs = 2_000L) {
+                pipeline.progress.value.status == PlaybackStatus.COMPLETED
+            }
+            assertEquals(PlaybackStatus.COMPLETED, pipeline.progress.value.status)
+        } finally {
+            pipeline.release()
+        }
+    }
+
+    @Test
     fun releaseIsIdempotentAndFreesSinkAndEngine() = runBlocking {
         val engine = FakeTtsEngine(samplesPerChunk = 1102)
         val sink = FakeAudioSink(autoAdvanceHead = true)

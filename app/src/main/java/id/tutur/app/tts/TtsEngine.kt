@@ -296,19 +296,37 @@ class SystemTtsFallbackEngine(
                     initReady.complete(false)
                     return@withContext
                 }
-                tts = TextToSpeech(appContext) { status ->
-                    if (status == TextToSpeech.SUCCESS && !released.get()) {
+                var created: TextToSpeech? = null
+                created = TextToSpeech(appContext) { status ->
+                    if (released.get()) {
+                        runCatching {
+                            created?.stop()
+                            created?.shutdown()
+                        }
+                        initReady.complete(false)
+                        return@TextToSpeech
+                    }
+                    if (status == TextToSpeech.SUCCESS) {
                         val idLocale = Locale("id", "ID")
-                        val langResult = tts?.setLanguage(idLocale)
+                        val langResult = created?.setLanguage(idLocale)
                         val usable = langResult != TextToSpeech.LANG_MISSING_DATA &&
                             langResult != TextToSpeech.LANG_NOT_SUPPORTED
                         if (!usable) {
-                            tts?.setLanguage(Locale.getDefault())
+                            created?.setLanguage(Locale.getDefault())
                         }
                         initReady.complete(true)
                     } else {
+                        runCatching { created?.shutdown() }
                         initReady.complete(false)
                     }
+                }
+                if (released.get()) {
+                    runCatching {
+                        created.stop()
+                        created.shutdown()
+                    }
+                } else {
+                    tts = created
                 }
             }
         }

@@ -14,8 +14,6 @@
 - **Sprint 01 P1-2 (Kontras WCAG AA & Alokasi):** Kontras `OnAccentLight` (`#FAF9F6`) di atas `SepiaAccent` (`#B85D3B`) ~4.31:1 (sedikit di bawah 4.5:1 untuk teks 14sp) — perhalus sedikit saat membuat komponen tombol permanen; jadikan palet di `paletteFor()` sebagai `private val` konstan agar tidak alokasi ulang saat rekomposisi; perluas `TuturThemeTest` untuk seluruh token Siang/Malam & highlight.
 - **Sprint 02 P1-1 (SAF E2E & Guard `TxtParser`):** Lakukan smoke test impor file `.txt`, `.epub`, dan `.pdf` nyata via SAF di vivo V2157 (verifikasi runtime `PDFBoxResourceLoader` & deteksi MIME `.epub`), serta tambahkan batas ukuran defensif di `TxtParser` setara guard `EpubParser`.
 - **Sprint 02 P1-2 (Polish `LibraryScreen`):** Bungkus `EmptyLibraryState` dengan `verticalScroll` (aman untuk font besar/landscape), rapikan tampilan saat hanya ada 1 buku (Hero Card vs Koleksi Buku), dan hilangkan stop-indicator M3 di ujung kanan `LinearProgressIndicator` saat progres 0%.
-- **Sprint 03 P1-1 (Stall-guard & Race `pause()` vs `consumer` di `AudioPlaybackPipeline`):** Tambahkan stall-guard (mis. >500ms tidak bergerak saat tidak pause → keluar drain loop) untuk OEM yang `playbackHeadPosition`-nya tidak persis mencapai `writtenFrames`, serta sinkronkan cek `isPaused` dan `audioSink.play()` di bawah lock.
-- **Sprint 03 P1-2 (`SystemTtsFallbackEngine` Init/Release Race & Dependency):** Pastikan instance `TextToSpeech` yang selesai init saat `released.get() == true` langsung di-`shutdown()` (cegah potensi `ServiceConnection` leak), dan hapus/manfaatkan `kotlinx-coroutines-test` yang belum terpakai.
 
 ## History Log
 | Sprint | Status | Judge Score | Ringkasan |

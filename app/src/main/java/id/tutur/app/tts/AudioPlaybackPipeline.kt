@@ -224,6 +224,7 @@ class AudioPlaybackPipeline(
     private var speedChangedWhilePaused: Boolean = false
 
     private val isPaused = MutableStateFlow(false)
+    private val playbackStateLock = Any()
     private val generation = AtomicLong(0L)
     private val released = AtomicBoolean(false)
 
@@ -307,11 +308,13 @@ class AudioPlaybackPipeline(
 
     fun pause() {
         if (released.get()) return
-        val status = _progress.value.status
-        if (status != PlaybackStatus.PLAYING && status != PlaybackStatus.BUFFERING) return
-        isPaused.value = true
-        audioSink.pause()
-        _progress.update { it.copy(status = PlaybackStatus.PAUSED) }
+        synchronized(playbackStateLock) {
+            val status = _progress.value.status
+            if (status != PlaybackStatus.PLAYING && status != PlaybackStatus.BUFFERING) return
+            isPaused.value = true
+            audioSink.pause()
+            _progress.update { it.copy(status = PlaybackStatus.PAUSED) }
+        }
     }
 
     fun resume() {
@@ -321,9 +324,12 @@ class AudioPlaybackPipeline(
             playFrom(_progress.value.sentenceIndex)
             return
         }
-        isPaused.value = false
-        audioSink.play()
-        _progress.update { it.copy(status = PlaybackStatus.PLAYING) }
+        synchronized(playbackStateLock) {
+            if (_progress.value.status != PlaybackStatus.PAUSED) return
+            isPaused.value = false
+            audioSink.play()
+            _progress.update { it.copy(status = PlaybackStatus.PLAYING) }
+        }
     }
 
     fun setSpeed(speed: Float) {
@@ -493,17 +499,19 @@ class AudioPlaybackPipeline(
                     ),
                 )
 
-                if (!isPaused.value) {
-                    audioSink.play()
-                    _progress.update {
-                        if (it.status == PlaybackStatus.BUFFERING) {
-                            it.copy(
-                                status = PlaybackStatus.PLAYING,
-                                sentenceIndex = chunk.sentenceIndex,
-                                wordIndex = chunk.wordTimings.firstOrNull()?.wordIndex ?: 0,
-                            )
-                        } else {
-                            it
+                synchronized(playbackStateLock) {
+                    if (!isPaused.value && generation.get() == myGen && !released.get()) {
+                        audioSink.play()
+                        _progress.update {
+                            if (it.status == PlaybackStatus.BUFFERING) {
+                                it.copy(
+                                    status = PlaybackStatus.PLAYING,
+                                    sentenceIndex = chunk.sentenceIndex,
+                                    wordIndex = chunk.wordTimings.firstOrNull()?.wordIndex ?: 0,
+                                )
+                            } else {
+                                it
+                            }
                         }
                     }
                 }
@@ -514,14 +522,24 @@ class AudioPlaybackPipeline(
                 }
             }
 
-            // Wait for hardware DAC to drain remaining buffered frames
+            // Wait for hardware DAC to drain remaining buffered frames (with stall-guard for OEM AudioTracks)
+            var lastPlayed = -1L
+            var stalledMs = 0L
             while (isActive && generation.get() == myGen && writtenFrames.get() > 0L) {
                 if (isPaused.value) {
                     isPaused.first { !it }
+                    stalledMs = 0L
                     continue
                 }
                 val played = (audioSink.playbackHeadPosition() - headOffset.get()).coerceAtLeast(0L)
                 if (played >= writtenFrames.get()) break
+                if (played == lastPlayed) {
+                    stalledMs += SYNC_TICK_MS
+                    if (stalledMs >= DRAIN_STALL_TIMEOUT_MS) break
+                } else {
+                    lastPlayed = played
+                    stalledMs = 0L
+                }
                 delay(SYNC_TICK_MS)
             }
         }
@@ -575,6 +593,7 @@ class AudioPlaybackPipeline(
         const val PARAGRAPH_PAUSE_MS = 650
         const val DAC_LATENCY_MS = 50L
         const val SYNC_TICK_MS = 16L
+        const val DRAIN_STALL_TIMEOUT_MS = 500L
         const val MIN_SPEED = 0.75f
         const val MAX_SPEED = 2.0f
         private const val WRITE_BLOCK_FRAMES = 2048
